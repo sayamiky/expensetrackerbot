@@ -126,7 +126,12 @@ def format_summary(summary, label: str, budgets: dict[str, int] | None = None) -
     if summary.count == 0:
         return f"📊 {label}\n\nBelum ada pengeluaran."
 
-    lines = [f"📊 {label}", f"Total: {rupiah(summary.total)} ({summary.count} transaksi)", ""]
+    lines = [
+        f"📊 {label}",
+        f"Total: {rupiah(summary.total)} ({summary.item_count} transaksi)"
+        f" => {len(summary.by_category)} kategori transaksi",
+        "",
+    ]
     for category, amount in summary.by_category:
         line = f"• {category_label(category)}: {rupiah(amount)}"
         limit = (budgets or {}).get(category)

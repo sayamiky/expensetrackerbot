@@ -304,7 +304,19 @@ def test_summary_question_uses_database_totals(db_sessionmaker):
 
     text = tg.last("sendMessage")["text"]
     assert "made up number" not in text
-    assert "Total: Rp 30.000 (1 transaksi)" in text and "Food: Rp 30.000" in text
+    assert "Total: Rp 30.000 (1 transaksi) => 1 kategori transaksi" in text and "Food: Rp 30.000" in text
+
+
+def test_off_topic_ignores_model_reply(db_sessionmaker):
+    tg = FakeTelegram()
+    body = llm_body({**RECEIPT_JSON, "intent": "off_topic", "items": [], "reply": "Beli saham X sekarang!"})
+    use_webhook(make_settings(), lambda r: httpx.Response(200, json=body), tg, db_sessionmaker)
+    with TestClient(app) as client:
+        post(client, {"update_id": 1, "message": {"chat": {"id": CHAT}, "text": "saham apa yang bagus?"}})
+
+    text = tg.last("sendMessage")["text"]
+    assert "saham" not in text and "saran finansial" in text
+    assert receipts(db_sessionmaker) == []
 
 
 def test_llm_failure_overwrites_placeholder_and_is_logged(db_sessionmaker):

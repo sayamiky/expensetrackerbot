@@ -59,7 +59,7 @@ def parse_category(raw: str) -> Category | None:
     return None
 
 
-Intent = Literal["expense_log", "summary_query", "chat"]
+Intent = Literal["expense_log", "summary_query", "chat", "off_topic"]
 SummaryPeriod = Literal["today", "week", "month"]
 
 
@@ -96,8 +96,9 @@ class ExpenseItem(BaseModel):
 class ExpenseAnalysis(BaseModel):
     """What the LLM decided about one Telegram message.
 
-    Only the "chat" intent uses ``reply``; for the other two the app builds the
-    message itself from validated numbers or the real database totals.
+    Only the "chat" intent uses ``reply``; for the others the app builds the
+    message itself from validated numbers, the real database totals, or a
+    fixed refusal ("off_topic").
     """
 
     intent: Intent

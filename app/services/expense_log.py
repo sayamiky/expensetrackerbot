@@ -18,6 +18,8 @@ CONFIRMED = "confirmed"
 class PeriodSummary:
     total: int
     count: int
+    # Line items across every category; one receipt can hold many.
+    item_count: int
     # (category slug, amount), largest first.
     by_category: list[tuple[str, int]]
 
@@ -136,16 +138,18 @@ async def get_period_summary(
     # Categories are summed per item (net of receipt discount/tax), since one
     # supermarket receipt can span several categories.
     by_category = await session.execute(
-        select(ReceiptItem.category, func.sum(ReceiptItem.net_amount))
+        select(ReceiptItem.category, func.sum(ReceiptItem.net_amount), func.count(ReceiptItem.id))
         .join(Receipt, Receipt.id == ReceiptItem.receipt_id)
         .where(*in_period)
         .group_by(ReceiptItem.category)
         .order_by(func.sum(ReceiptItem.net_amount).desc())
     )
+    rows = by_category.all()
     return PeriodSummary(
         total=int(total),
         count=int(count),
-        by_category=[(category, int(amount)) for category, amount in by_category.all()],
+        item_count=sum(int(items) for _, _, items in rows),
+        by_category=[(category, int(amount)) for category, amount, _ in rows],
     )
 
 

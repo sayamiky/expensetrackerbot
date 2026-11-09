@@ -20,6 +20,14 @@ CHAT_FALLBACK = (
     "Ketik /help untuk daftar perintah."
 )
 
+# Fixed on purpose: whatever the model wrote for an off-topic message is
+# never sent, so a prompt-injected answer cannot reach the user.
+OFF_TOPIC_REPLY = (
+    "Maaf, aku hanya bisa membantu mencatat pengeluaran dan menampilkan "
+    "ringkasannya. Aku tidak menjawab pertanyaan di luar itu, termasuk "
+    "saran finansial.\n\n" + CHAT_FALLBACK
+)
+
 
 async def handle_analysis(
     db_sessionmaker: Callable[[], AsyncSession],
@@ -46,6 +54,9 @@ async def handle_analysis(
             summary = await expense_log.get_period_summary(session, chat_id, start, end)
             budgets = await budget.get_budgets(session, chat_id) if analysis.summary_period == "month" else {}
         return BotReply(format_summary(summary, label, budgets))
+
+    if analysis.intent == "off_topic":
+        return BotReply(OFF_TOPIC_REPLY)
 
     if analysis.intent != "expense_log":
         return BotReply(analysis.reply.strip() or CHAT_FALLBACK)
