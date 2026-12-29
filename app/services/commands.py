@@ -38,7 +38,7 @@ BOT_COMMANDS: list[tuple[str, str]] = [
     ("edit", "Ubah harga item/pajak/diskon/total: /edit <id> <no|pajak|diskon|total> <nominal>"),
     ("delete", "Hapus transaksi: /delete <id>"),
     ("budget", "Lihat/set budget: /budget <kategori> <nominal>"),
-    ("export", "Kirim CSV transaksi bulan ini"),
+    ("export", "CSV transaksi: /export, /export lalu, /export oktober"),
     ("help", "Cara pakai bot"),
 ]
 
@@ -62,7 +62,7 @@ HELP_TEXT = (
     "/delete <id> — hapus transaksi, contoh: /delete 42\n"
     "/budget — lihat budget bulan ini\n"
     "/budget <kategori> <nominal> — set budget, contoh: /budget food 2jt (0 = hapus)\n"
-    "/export — CSV transaksi bulan ini (/export 2026-10 untuk bulan lain)\n"
+    "/export — CSV transaksi bulan ini; /export lalu, /export oktober, /export 2026-10 untuk bulan lain\n"
     "/logs — error terakhir (buat debug)"
 )
 
