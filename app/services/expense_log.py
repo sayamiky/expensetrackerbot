@@ -257,3 +257,42 @@ async def list_receipts_between(
     )
     return list(result.scalars())
 
+
+
+def _item_rows(chat_id: int, start: date, end: date):
+    """Confirmed line items in a date range, each with its receipt."""
+    return (
+        select(ReceiptItem, Receipt)
+        .join(Receipt, Receipt.id == ReceiptItem.receipt_id)
+        .where(
+            Receipt.chat_id == chat_id,
+            Receipt.status == CONFIRMED,
+            Receipt.transaction_date >= start,
+            Receipt.transaction_date <= end,
+        )
+    )
+
+
+async def top_items(
+    session: AsyncSession, chat_id: int, start: date, end: date, limit: int
+) -> list[tuple[ReceiptItem, Receipt]]:
+    """The most expensive lines by printed price, highest first."""
+    result = await session.execute(
+        _item_rows(chat_id, start, end).order_by(ReceiptItem.total.desc(), ReceiptItem.id).limit(limit)
+    )
+    return list(result.tuples())
+
+
+async def search_items(
+    session: AsyncSession, chat_id: int, start: date, end: date, keyword: str
+) -> list[tuple[ReceiptItem, Receipt]]:
+    """Lines whose item or merchant name contains ``keyword`` (any case),
+    newest first. The merchant counts so "indomaret" finds every line
+    bought there."""
+    pattern = f"%{keyword}%"
+    result = await session.execute(
+        _item_rows(chat_id, start, end)
+        .where(ReceiptItem.name.ilike(pattern) | Receipt.merchant.ilike(pattern))
+        .order_by(Receipt.transaction_date.desc(), ReceiptItem.id)
+    )
+    return list(result.tuples())

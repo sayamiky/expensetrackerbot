@@ -219,3 +219,35 @@ def test_month_for_previous_month(db_sessionmaker):
     assert "Bulan ini" in run_command(db_sessionmaker, "/month").text
     assert "Format: /month" in run_command(db_sessionmaker, "/month besok").text
     assert "transaksi" in run_command(db_sessionmaker, f"/month {last_month:%Y-%m}").text
+
+
+def test_top_lists_most_expensive_items(db_sessionmaker):
+    today = today_local(SETTINGS.tz)
+    last_month = (today.replace(day=1) - timedelta(days=1)).replace(day=10)
+    for name, total in (("Kopi", 18000), ("Sepatu", 450000), ("Bensin", 50000), ("Teh", 5000)):
+        _seed(db_sessionmaker, name, total, "shopping", today)
+    _seed(db_sessionmaker, "Laptop", 9000000, "electronic", last_month)
+
+    text = run_command(db_sessionmaker, "/top 2").text
+    assert text.index("Sepatu") < text.index("Bensin") and "Kopi" not in text and "Laptop" not in text
+    assert "1. Sepatu — Rp 450.000" in text
+
+    assert "Laptop" in run_command(db_sessionmaker, "/top lalu").text
+    assert "Format: /top" in run_command(db_sessionmaker, "/top besok").text
+
+
+def test_find_counts_matching_items(db_sessionmaker):
+    today = today_local(SETTINGS.tz)
+    last_month = (today.replace(day=1) - timedelta(days=1)).replace(day=10)
+    _seed(db_sessionmaker, "Kopi Susu", 18000, "food", today)
+    _seed(db_sessionmaker, "kopi hitam", 12000, "food", today)
+    _seed(db_sessionmaker, "Teh", 5000, "food", today)
+    _seed(db_sessionmaker, "Kopi Susu", 20000, "food", last_month)
+
+    text = run_command(db_sessionmaker, "/find KOPI").text
+    assert "Dibeli 2 kali, total Rp 30.000" in text and "Teh" not in text
+
+    # Trailing words that read as a period are the period, the rest the keyword.
+    assert "Dibeli 1 kali, total Rp 20.000" in run_command(db_sessionmaker, "/find kopi susu bulan lalu").text
+    assert "Tidak ada" in run_command(db_sessionmaker, "/find martabak").text
+    assert "Format: /find" in run_command(db_sessionmaker, "/find").text

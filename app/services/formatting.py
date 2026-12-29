@@ -8,7 +8,7 @@ from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
 from app.schemas.expense import category_label
-from app.services.periods import format_long_date
+from app.services.periods import MONTHS_ID_SHORT, format_long_date
 
 # Telegram rejects messages over 4096 characters; leave some headroom.
 MAX_MESSAGE_CHARS = 4000
@@ -142,4 +142,41 @@ def format_summary(summary, label: str, budgets: dict[str, int] | None = None) -
         if limit:
             line += f" / {rupiah(limit)} ({amount * 100 // limit}%)"
         lines.append(line)
+    return "\n".join(lines)
+
+
+# /find lists at most this many lines; the count and total cover all matches.
+MAX_SEARCH_LINES = 20
+
+
+def _short_date(day: date) -> str:
+    return f"{day.day} {MONTHS_ID_SHORT[day.month - 1]}"
+
+
+def _item_line(item, receipt) -> str:
+    qty = f"{item.qty:g}x " if item.qty != 1 else ""
+    where = f"{receipt.merchant}, " if receipt.merchant else ""
+    return f"{qty}{item.name} — {rupiah(item.total)}\n   {where}{_short_date(receipt.transaction_date)} · #{receipt.id}"
+
+
+def format_top_items(rows: list, label: str) -> str:
+    """/top: the most expensive lines in a period, by printed price."""
+    heading = f"🏆 Barang termahal — {label}"
+    if not rows:
+        return f"{heading}\n\nBelum ada pengeluaran."
+    lines = [heading, ""]
+    lines.extend(f"{number}. {_item_line(item, receipt)}" for number, (item, receipt) in enumerate(rows, start=1))
+    return "\n".join(lines)
+
+
+def format_item_search(rows: list, keyword: str, label: str) -> str:
+    """/find: how often and how much an item was bought, with the lines."""
+    heading = f"🔎 \"{keyword}\" — {label}"
+    if not rows:
+        return f"{heading}\n\nTidak ada item atau toko yang cocok."
+    total = sum(item.total for item, _ in rows)
+    lines = [heading, f"Dibeli {len(rows)} kali, total {rupiah(total)}", ""]
+    lines.extend(f"• {_item_line(item, receipt)}" for item, receipt in rows[:MAX_SEARCH_LINES])
+    if len(rows) > MAX_SEARCH_LINES:
+        lines.append(f"… dan {len(rows) - MAX_SEARCH_LINES} lainnya")
     return "\n".join(lines)

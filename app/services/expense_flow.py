@@ -12,7 +12,14 @@ from app.services.formatting import format_draft, format_saved_text_expense
 from app.services.keyboards import draft_keyboard, saved_keyboard
 from app.services.periods import previous_month, today_local
 from app.services.replies import BotReply
-from app.services.summaries import month_summary_reply, period_summary_reply
+from app.services.summaries import (
+    DEFAULT_TOP_ITEMS,
+    analysis_range,
+    item_search_reply,
+    month_summary_reply,
+    period_summary_reply,
+    top_items_reply,
+)
 
 CHAT_FALLBACK = (
     "Kirim foto struk belanja, atau tulis pengeluaranmu, misalnya:\n"
@@ -57,6 +64,13 @@ async def handle_analysis(
         if analysis.summary_period == "month":
             return await month_summary_reply(db_sessionmaker, chat_id, today.replace(day=1), today)
         return await period_summary_reply(db_sessionmaker, chat_id, analysis.summary_period or "today", today)
+
+    if analysis.intent in ("top_items", "item_search"):
+        start, end, label = analysis_range(analysis.summary_period, analysis.summary_month, today)
+        if analysis.intent == "top_items":
+            limit = analysis.item_limit or DEFAULT_TOP_ITEMS
+            return await top_items_reply(db_sessionmaker, chat_id, start, end, label, limit)
+        return await item_search_reply(db_sessionmaker, chat_id, start, end, label, analysis.item_keyword or "")
 
     if analysis.intent == "off_topic":
         return BotReply(OFF_TOPIC_REPLY)

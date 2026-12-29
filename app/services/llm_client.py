@@ -29,6 +29,19 @@ EXPENSE_SYSTEM_PROMPT = (
     '"YYYY-MM" — a month name without a year means its most recent '
     "occurrence up to today; otherwise summary_month is null. Do not "
     "compute anything.\n"
+    '- "top_items": the user asks for their most expensive purchases or '
+    'biggest items ("5 barang termahal oktober", "pengeluaran terbesar '
+    'minggu ini apa aja"). Set "item_limit" to the number asked for, or '
+    "null if none.\n"
+    '- "item_search": the user asks how often or how much they bought a '
+    'specific thing or at a specific store ("berapa kali beli kopi bulan '
+    'ini", "total bensin bulan lalu", "belanja di indomaret oktober"). Set '
+    '"item_keyword" to that thing or store as one short Indonesian word or '
+    'phrase the receipt would print, e.g. "kopi", "bensin", "indomaret".\n'
+    "For top_items and item_search, set summary_period/summary_month as for "
+    "summary_query, or leave both null when no period is named (this month "
+    "is used). Do not compute anything. For other intents item_limit and "
+    "item_keyword are null.\n"
     '- "chat": only greetings, thanks, or questions about how to use this '
     "bot (logging expenses, categories, budgets, commands), or a photo that "
     'is not a receipt. Put a short, friendly answer in Indonesian in "reply" '
@@ -89,10 +102,10 @@ EXPENSE_RESPONSE_SCHEMA: dict = {
         "required": [
             "intent", "reply", "is_receipt", "merchant", "transaction_date", "items",
             "subtotal", "discount", "tax", "total", "payment_method", "confidence",
-            "summary_period", "summary_month",
+            "summary_period", "summary_month", "item_limit", "item_keyword",
         ],
         "properties": {
-            "intent": {"type": "string", "enum": ["expense_log", "summary_query", "chat", "off_topic"]},
+            "intent": {"type": "string", "enum": ["expense_log", "summary_query", "top_items", "item_search", "chat", "off_topic"]},
             "reply": {"type": "string"},
             "is_receipt": {"type": "boolean"},
             "merchant": _nullable("string"),
@@ -120,6 +133,8 @@ EXPENSE_RESPONSE_SCHEMA: dict = {
             "confidence": {"type": "number"},
             "summary_period": {"type": ["string", "null"], "enum": ["today", "week", "month", "last_month", None]},
             "summary_month": _nullable("string"),
+            "item_limit": _nullable("integer"),
+            "item_keyword": _nullable("string"),
         },
     },
 }

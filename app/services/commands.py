@@ -14,9 +14,15 @@ from app.schemas.expense import CATEGORY_LABELS, category_label, parse_category
 from app.services import budget, error_log, expense_log
 from app.services.callbacks import render_receipt
 from app.services.formatting import format_history, rupiah, to_local
-from app.services.periods import MONTHS_ID, month_range, parse_month, today_local
+from app.services.periods import MONTHS_ID, month_range, parse_month, parse_period, today_local
 from app.services.replies import BotReply
-from app.services.summaries import month_summary_reply, period_summary_reply
+from app.services.summaries import (
+    DEFAULT_TOP_ITEMS,
+    item_search_reply,
+    month_summary_reply,
+    period_summary_reply,
+    top_items_reply,
+)
 
 # Registered with Telegram's setMyCommands (scripts/set_webhook.py), so they
 # show up in the "/" menu.
@@ -25,6 +31,8 @@ BOT_COMMANDS: list[tuple[str, str]] = [
     ("today", "Total hari ini per kategori"),
     ("week", "Total 7 hari terakhir per kategori"),
     ("month", "Total per kategori bulan ini; /month lalu atau /month 2026-10"),
+    ("top", "Barang termahal: /top 5 oktober"),
+    ("find", "Cari barang: /find kopi bulan lalu"),
     ("categories", "Daftar kategori"),
     ("category", "Ubah kategori: /category <id> <kategori>"),
     ("edit", "Ubah harga item/pajak/diskon/total: /edit <id> <no|pajak|diskon|total> <nominal>"),
@@ -44,6 +52,9 @@ HELP_TEXT = (
     "/history yesterday atau /history 2026-11-01 — tanggal lain\n"
     "/today, /week, /month — ringkasan per kategori\n"
     "/month lalu, /month oktober, /month 2026-10 — bulan lain\n"
+    "/top [jumlah] [periode] — barang termahal, contoh: /top 5 oktober\n"
+    "/find <barang> [periode] — berapa kali & berapa total, contoh: /find kopi bulan lalu\n"
+    "   periode: kosong = bulan ini, minggu, lalu, nama bulan, atau 2026-10\n"
     "/categories — daftar kategori\n"
     "/category <id> <kategori> — ubah kategori, contoh: /category 42 food\n"
     "/edit <id> <no item> <harga> — ubah harga item, contoh: /edit 42 2 15000 (0 = hapus item)\n"
@@ -71,6 +82,16 @@ DELETE_USAGE = "Format: /delete <id>\nContoh: /delete 42\nNomor id ada di /histo
 BUDGET_USAGE = "Format: /budget <kategori> <nominal>\nContoh: /budget food 2000000 atau /budget food 2jt\nNominal 0 menghapus budget."
 MONTH_FORMATS = "lalu | nama bulan [tahun] | YYYY-MM"
 MONTH_USAGE = f"Format: /month [{MONTH_FORMATS}]\nContoh: /month lalu, /month oktober, /month okt 2025, /month 2026-10"
+TOP_USAGE = (
+    "Format: /top [jumlah] [periode]\n"
+    "Contoh: /top, /top 10, /top 5 oktober, /top 3 minggu, /top lalu\n"
+    "Periode: kosong = bulan ini, minggu = 7 hari terakhir, lalu, nama bulan, atau 2026-10."
+)
+FIND_USAGE = (
+    "Format: /find <barang> [periode]\n"
+    "Contoh: /find kopi, /find bensin bulan lalu, /find indomaret oktober\n"
+    "Mencari di nama item dan nama toko. Periode kosong = bulan ini."
+)
 EXPORT_USAGE = f"Format: /export [{MONTH_FORMATS}]\nContoh: /export lalu, /export 2026-10"
 
 _AMOUNT_RE = re.compile(r"^(\d+(?:[.,]\d+)*)(rb|ribu|k|jt|juta)?$")
@@ -119,6 +140,10 @@ async def handle_command(
         if first_day is None:
             return BotReply(MONTH_USAGE)
         return await month_summary_reply(db_sessionmaker, chat_id, first_day, today)
+    if command == "/top":
+        return await _handle_top(db_sessionmaker, chat_id, args, today)
+    if command == "/find":
+        return await _handle_find(db_sessionmaker, chat_id, args, today)
     if command == "/categories":
         return BotReply(_categories_text())
     if command == "/category":
@@ -154,6 +179,34 @@ async def _handle_history(
     async with db_sessionmaker() as session:
         receipts = await expense_log.list_receipts_for_day(session, chat_id, day)
     return BotReply(format_history(receipts, day, settings.tz))
+
+
+async def _handle_top(
+    db_sessionmaker: Callable[[], AsyncSession], chat_id: int, args: list[str], today: date
+) -> BotReply:
+    limit = DEFAULT_TOP_ITEMS
+    if args and args[0].isdigit():
+        limit, args = int(args[0]), args[1:]
+    period = parse_period(args, today)
+    if period is None:
+        return BotReply(TOP_USAGE)
+    return await top_items_reply(db_sessionmaker, chat_id, *period, limit)
+
+
+async def _handle_find(
+    db_sessionmaker: Callable[[], AsyncSession], chat_id: int, args: list[str], today: date
+) -> BotReply:
+    """The trailing words are the period when they read as one ("oktober",
+    "bulan lalu", "okt 2025"); everything before them is the keyword."""
+    if not args:
+        return BotReply(FIND_USAGE)
+    for split in (len(args) - 2, len(args) - 1):
+        if split >= 1 and (period := parse_period(args[split:], today)) is not None:
+            keyword_words = args[:split]
+            break
+    else:
+        period, keyword_words = parse_period([], today), args
+    return await item_search_reply(db_sessionmaker, chat_id, *period, " ".join(keyword_words))
 
 
 def _categories_text() -> str:

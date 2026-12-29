@@ -70,6 +70,18 @@ def previous_month(today: date) -> date:
     return (today.replace(day=1) - timedelta(days=1)).replace(day=1)
 
 
+def parse_period(args: list[str], today: date) -> tuple[date, date, str] | None:
+    """(start, end, label) for /top and /find: nothing means this month,
+    "week"/"minggu" the last 7 days, otherwise anything parse_month takes."""
+    words = [word.lower() for word in args]
+    if words in (["week"], ["minggu"], ["minggu", "ini"]):
+        return period_range("week", today)
+    first_day = parse_month(args, today)
+    if first_day is None:
+        return None
+    return month_range(first_day) + (month_label(first_day, today),)
+
+
 def month_label(first_day: date, today: date) -> str:
     """"Bulan ini (Desember 2026)" for the current month, else "Oktober 2026"."""
     name = f"{MONTHS_ID[first_day.month - 1]} {first_day.year}"

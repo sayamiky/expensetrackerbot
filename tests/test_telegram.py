@@ -334,6 +334,22 @@ def test_typed_last_month_question_uses_previous_month(db_sessionmaker):
     assert f"{MONTHS_ID[last.month - 1]} {last.year}" in text and "Belum ada pengeluaran" in text
 
 
+def test_typed_item_search_uses_database(db_sessionmaker):
+    tg = FakeTelegram()
+    replies = iter([
+        llm_body(text_expense("Kopi susu", 18000, "food")),
+        llm_body({**RECEIPT_JSON, "intent": "item_search", "items": [], "item_keyword": "kopi",
+                  "reply": "kamu beli kopi 99 kali"}),
+    ])
+    use_webhook(make_settings(), lambda r: httpx.Response(200, json=next(replies)), tg, db_sessionmaker)
+    with TestClient(app) as client:
+        post(client, {"update_id": 1, "message": {"chat": {"id": CHAT}, "text": "kopi susu 18rb"}})
+        post(client, {"update_id": 2, "message": {"chat": {"id": CHAT}, "text": "berapa kali beli kopi?"}})
+
+    text = tg.last("sendMessage")["text"]
+    assert "99" not in text and "Dibeli 1 kali, total Rp 18.000" in text
+
+
 def test_month_summary_is_sent_as_photo_with_caption(db_sessionmaker):
     tg = FakeTelegram()
     use_webhook(make_settings(), lambda r: httpx.Response(200, json=llm_body(text_expense("Makan", 30000, "food"))),

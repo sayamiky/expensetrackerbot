@@ -59,7 +59,7 @@ def parse_category(raw: str) -> Category | None:
     return None
 
 
-Intent = Literal["expense_log", "summary_query", "chat", "off_topic"]
+Intent = Literal["expense_log", "summary_query", "top_items", "item_search", "chat", "off_topic"]
 SummaryPeriod = Literal["today", "week", "month", "last_month"]
 
 
@@ -117,6 +117,9 @@ class ExpenseAnalysis(BaseModel):
     # A specific month the user named ("Oktober"), as its first day; wins
     # over summary_period. Sent by the model as "YYYY-MM".
     summary_month: date | None = None
+    # top_items: how many to list; item_search: what to look for.
+    item_limit: int | None = None
+    item_keyword: str | None = Field(default=None, max_length=100)
 
     @field_validator("subtotal", "total", "discount", "tax", mode="before")
     @classmethod
