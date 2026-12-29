@@ -8,10 +8,11 @@ from app.core.config import Settings
 from app.schemas.expense import ExpenseAnalysis
 from app.services import budget, expense_log
 from app.services.expense_check import ExpenseRejected, check_expense
-from app.services.formatting import format_draft, format_saved_text_expense, format_summary
+from app.services.formatting import format_draft, format_saved_text_expense
 from app.services.keyboards import draft_keyboard, saved_keyboard
-from app.services.periods import period_range, today_local
+from app.services.periods import previous_month, today_local
 from app.services.replies import BotReply
+from app.services.summaries import month_summary_reply, period_summary_reply
 
 CHAT_FALLBACK = (
     "Kirim foto struk belanja, atau tulis pengeluaranmu, misalnya:\n"
@@ -49,11 +50,13 @@ async def handle_analysis(
     today = today_local(settings.tz)
 
     if analysis.intent == "summary_query":
-        start, end, label = period_range(analysis.summary_period or "today", today)
-        async with db_sessionmaker() as session:
-            summary = await expense_log.get_period_summary(session, chat_id, start, end)
-            budgets = await budget.get_budgets(session, chat_id) if analysis.summary_period == "month" else {}
-        return BotReply(format_summary(summary, label, budgets))
+        if analysis.summary_month is not None:
+            return await month_summary_reply(db_sessionmaker, chat_id, analysis.summary_month, today)
+        if analysis.summary_period == "last_month":
+            return await month_summary_reply(db_sessionmaker, chat_id, previous_month(today), today)
+        if analysis.summary_period == "month":
+            return await month_summary_reply(db_sessionmaker, chat_id, today.replace(day=1), today)
+        return await period_summary_reply(db_sessionmaker, chat_id, analysis.summary_period or "today", today)
 
     if analysis.intent == "off_topic":
         return BotReply(OFF_TOPIC_REPLY)

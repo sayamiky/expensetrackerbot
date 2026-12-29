@@ -22,8 +22,13 @@ EXPENSE_SYSTEM_PROMPT = (
     '- "expense_log": the user reports money they spent — a photo of a '
     "shopping receipt/struk/invoice, or a text such as \"makan siang 25rb\" or "
     '"bensin 50k kemarin". Extract every purchased line item.\n'
-    '- "summary_query": the user asks how much they spent (today, this week, '
-    'this month). Set "summary_period"; do not compute anything.\n'
+    '- "summary_query": the user asks how much they spent. Set '
+    '"summary_period" to "today", "week" (this week / last 7 days), '
+    '"month" (this month) or "last_month" (bulan lalu). If they name another '
+    'specific month ("Oktober", "Agustus 2025"), set "summary_month" to '
+    '"YYYY-MM" — a month name without a year means its most recent '
+    "occurrence up to today; otherwise summary_month is null. Do not "
+    "compute anything.\n"
     '- "chat": only greetings, thanks, or questions about how to use this '
     "bot (logging expenses, categories, budgets, commands), or a photo that "
     'is not a receipt. Put a short, friendly answer in Indonesian in "reply" '
@@ -84,7 +89,7 @@ EXPENSE_RESPONSE_SCHEMA: dict = {
         "required": [
             "intent", "reply", "is_receipt", "merchant", "transaction_date", "items",
             "subtotal", "discount", "tax", "total", "payment_method", "confidence",
-            "summary_period",
+            "summary_period", "summary_month",
         ],
         "properties": {
             "intent": {"type": "string", "enum": ["expense_log", "summary_query", "chat", "off_topic"]},
@@ -113,7 +118,8 @@ EXPENSE_RESPONSE_SCHEMA: dict = {
             "total": _nullable("integer"),
             "payment_method": _nullable("string"),
             "confidence": {"type": "number"},
-            "summary_period": {"type": ["string", "null"], "enum": ["today", "week", "month", None]},
+            "summary_period": {"type": ["string", "null"], "enum": ["today", "week", "month", "last_month", None]},
+            "summary_month": _nullable("string"),
         },
     },
 }

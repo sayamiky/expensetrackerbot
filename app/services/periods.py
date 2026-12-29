@@ -48,7 +48,7 @@ def parse_month(args: list[str], today: date) -> date | None:
     if not words:
         return today.replace(day=1)
     if words == ["bulan", "lalu"] or (len(words) == 1 and words[0] in _PREVIOUS_MONTH_WORDS):
-        return (today.replace(day=1) - timedelta(days=1)).replace(day=1)
+        return previous_month(today)
     if len(words) == 1 and "-" in words[0]:
         try:
             return date.fromisoformat(f"{words[0]}-01")
@@ -63,6 +63,11 @@ def parse_month(args: list[str], today: date) -> date | None:
         year = today.year if month <= today.month else today.year - 1
         return date(year, month, 1)
     return None
+
+
+def previous_month(today: date) -> date:
+    """First day of the month before ``today``'s."""
+    return (today.replace(day=1) - timedelta(days=1)).replace(day=1)
 
 
 def month_label(first_day: date, today: date) -> str:

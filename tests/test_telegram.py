@@ -319,6 +319,21 @@ def test_off_topic_ignores_model_reply(db_sessionmaker):
     assert receipts(db_sessionmaker) == []
 
 
+def test_typed_last_month_question_uses_previous_month(db_sessionmaker):
+    from app.services.periods import MONTHS_ID, previous_month, today_local
+
+    tg = FakeTelegram()
+    body = llm_body({**RECEIPT_JSON, "intent": "summary_query", "items": [], "summary_period": "last_month"})
+    use_webhook(make_settings(), lambda r: httpx.Response(200, json=body), tg, db_sessionmaker)
+    with TestClient(app) as client:
+        post(client, {"update_id": 1, "message": {"chat": {"id": CHAT}, "text": "bulan lalu habis berapa?"}})
+
+    last = previous_month(today_local(make_settings().tz))
+    # No spending last month: a text reply naming that month, no chart.
+    text = tg.last("sendMessage")["text"]
+    assert f"{MONTHS_ID[last.month - 1]} {last.year}" in text and "Belum ada pengeluaran" in text
+
+
 def test_month_summary_is_sent_as_photo_with_caption(db_sessionmaker):
     tg = FakeTelegram()
     use_webhook(make_settings(), lambda r: httpx.Response(200, json=llm_body(text_expense("Makan", 30000, "food"))),

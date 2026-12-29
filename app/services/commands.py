@@ -13,10 +13,10 @@ from app.core.config import Settings
 from app.schemas.expense import CATEGORY_LABELS, category_label, parse_category
 from app.services import budget, error_log, expense_log
 from app.services.callbacks import render_receipt
-from app.services.charts import render_category_chart
-from app.services.formatting import format_history, format_summary, rupiah, to_local
-from app.services.periods import MONTHS_ID, month_label, month_range, parse_month, period_range, today_local
+from app.services.formatting import format_history, rupiah, to_local
+from app.services.periods import MONTHS_ID, month_range, parse_month, today_local
 from app.services.replies import BotReply
+from app.services.summaries import month_summary_reply, period_summary_reply
 
 # Registered with Telegram's setMyCommands (scripts/set_webhook.py), so they
 # show up in the "/" menu.
@@ -113,9 +113,12 @@ async def handle_command(
     if command == "/history":
         return await _handle_history(db_sessionmaker, settings, chat_id, args, today)
     if command in ("/today", "/week"):
-        return await _handle_summary(db_sessionmaker, chat_id, command[1:], today)
+        return await period_summary_reply(db_sessionmaker, chat_id, command[1:], today)
     if command == "/month":
-        return await _handle_month(db_sessionmaker, chat_id, args, today)
+        first_day = parse_month(args, today)
+        if first_day is None:
+            return BotReply(MONTH_USAGE)
+        return await month_summary_reply(db_sessionmaker, chat_id, first_day, today)
     if command == "/categories":
         return BotReply(_categories_text())
     if command == "/category":
@@ -151,35 +154,6 @@ async def _handle_history(
     async with db_sessionmaker() as session:
         receipts = await expense_log.list_receipts_for_day(session, chat_id, day)
     return BotReply(format_history(receipts, day, settings.tz))
-
-
-async def _handle_summary(
-    db_sessionmaker: Callable[[], AsyncSession], chat_id: int, period: str, today: date
-) -> BotReply:
-    start, end, label = period_range(period, today)
-    async with db_sessionmaker() as session:
-        summary = await expense_log.get_period_summary(session, chat_id, start, end)
-    return _summary_reply(summary, label, chart=period != "today")
-
-
-async def _handle_month(
-    db_sessionmaker: Callable[[], AsyncSession], chat_id: int, args: list[str], today: date
-) -> BotReply:
-    first_day = parse_month(args, today)
-    if first_day is None:
-        return BotReply(MONTH_USAGE)
-    start, end = month_range(first_day)
-    async with db_sessionmaker() as session:
-        summary = await expense_log.get_period_summary(session, chat_id, start, end)
-        budgets = await budget.get_budgets(session, chat_id)
-    return _summary_reply(summary, month_label(first_day, today), budgets=budgets)
-
-
-def _summary_reply(summary, label: str, budgets: dict[str, int] | None = None, chart: bool = True) -> BotReply:
-    text = format_summary(summary, label, budgets)
-    if not chart or not summary.by_category:
-        return BotReply(text)
-    return BotReply(text, photo=render_category_chart(label, summary.total, summary.by_category))
 
 
 def _categories_text() -> str:

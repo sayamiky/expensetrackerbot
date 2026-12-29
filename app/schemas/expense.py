@@ -60,7 +60,7 @@ def parse_category(raw: str) -> Category | None:
 
 
 Intent = Literal["expense_log", "summary_query", "chat", "off_topic"]
-SummaryPeriod = Literal["today", "week", "month"]
+SummaryPeriod = Literal["today", "week", "month", "last_month"]
 
 
 def _round_money(value: object) -> object:
@@ -114,6 +114,9 @@ class ExpenseAnalysis(BaseModel):
     payment_method: str | None = Field(default=None, max_length=50)
     confidence: float = Field(default=1.0, ge=0, le=1)
     summary_period: SummaryPeriod | None = None
+    # A specific month the user named ("Oktober"), as its first day; wins
+    # over summary_period. Sent by the model as "YYYY-MM".
+    summary_month: date | None = None
 
     @field_validator("subtotal", "total", "discount", "tax", mode="before")
     @classmethod
@@ -133,6 +136,17 @@ class ExpenseAnalysis(BaseModel):
         if isinstance(value, str):
             try:
                 return date.fromisoformat(value.strip())
+            except ValueError:
+                return None
+        return value
+
+    @field_validator("summary_month", mode="before")
+    @classmethod
+    def _parse_month(cls, value: object) -> object:
+        """"2026-10" -> 2026-10-01; anything unparseable means "not given"."""
+        if isinstance(value, str):
+            try:
+                return date.fromisoformat(f"{value.strip()[:7]}-01")
             except ValueError:
                 return None
         return value
