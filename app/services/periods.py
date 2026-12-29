@@ -26,6 +26,51 @@ def period_range(period: str, today: date) -> tuple[date, date, str]:
     return today, today, "Hari ini"
 
 
+# Month names /month and /export accept, Indonesian and English, full or short.
+_MONTH_NAMES = {
+    **{name.lower(): number for number, name in enumerate(MONTHS_ID, start=1)},
+    **{name.lower(): number for number, name in enumerate(MONTHS_ID_SHORT, start=1)},
+    "january": 1, "february": 2, "peb": 2, "march": 3, "may": 5, "june": 6, "july": 7,
+    "august": 8, "aug": 8, "agt": 8, "october": 10, "oct": 10, "nop": 11, "december": 12, "dec": 12,
+}
+_PREVIOUS_MONTH_WORDS = {"last", "lalu", "kemarin", "prev"}
+
+
+def parse_month(args: list[str], today: date) -> date | None:
+    """The first day of the month named by a command's arguments.
+
+    Accepts nothing (this month), "lalu"/"last" (previous month), "2026-10",
+    or a month name with an optional year ("oktober", "okt 2025"). A name
+    without a year means its most recent occurrence, never a future month.
+    Returns None when the arguments are not a month.
+    """
+    words = [word.lower() for word in args]
+    if not words:
+        return today.replace(day=1)
+    if words == ["bulan", "lalu"] or (len(words) == 1 and words[0] in _PREVIOUS_MONTH_WORDS):
+        return (today.replace(day=1) - timedelta(days=1)).replace(day=1)
+    if len(words) == 1 and "-" in words[0]:
+        try:
+            return date.fromisoformat(f"{words[0]}-01")
+        except ValueError:
+            return None
+    if len(words) in (1, 2) and words[0] in _MONTH_NAMES:
+        month = _MONTH_NAMES[words[0]]
+        if len(words) == 2:
+            if not (words[1].isdigit() and len(words[1]) == 4):
+                return None
+            return date(int(words[1]), month, 1)
+        year = today.year if month <= today.month else today.year - 1
+        return date(year, month, 1)
+    return None
+
+
+def month_label(first_day: date, today: date) -> str:
+    """"Bulan ini (Desember 2026)" for the current month, else "Oktober 2026"."""
+    name = f"{MONTHS_ID[first_day.month - 1]} {first_day.year}"
+    return f"Bulan ini ({name})" if (first_day.year, first_day.month) == (today.year, today.month) else name
+
+
 def month_range(day: date) -> tuple[date, date]:
     """First and last day of ``day``'s calendar month."""
     start = day.replace(day=1)

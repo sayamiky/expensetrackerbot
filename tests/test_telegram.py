@@ -319,6 +319,17 @@ def test_off_topic_ignores_model_reply(db_sessionmaker):
     assert receipts(db_sessionmaker) == []
 
 
+def test_month_summary_is_sent_as_photo_with_caption(db_sessionmaker):
+    tg = FakeTelegram()
+    use_webhook(make_settings(), lambda r: httpx.Response(200, json=llm_body(text_expense("Makan", 30000, "food"))),
+                tg, db_sessionmaker)
+    with TestClient(app) as client:
+        post(client, {"update_id": 1, "message": {"chat": {"id": CHAT}, "text": "makan 30rb"}})
+        post(client, {"update_id": 2, "message": {"chat": {"id": CHAT}, "text": "/month"}})
+
+    assert tg.methods()[-1] == "sendPhoto"
+
+
 def test_llm_failure_overwrites_placeholder_and_is_logged(db_sessionmaker):
     tg = FakeTelegram()
     use_webhook(

@@ -42,6 +42,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["telegram"])
 
 TELEGRAM_SECRET_HEADER = "X-Telegram-Bot-Api-Secret-Token"
+# Telegram caps photo captions at 1024 characters.
+MAX_CAPTION_CHARS = 1024
 
 BUSY_REPLY = "Maaf, layanan sedang sibuk. Coba lagi nanti ya."
 READING_RECEIPT = "⏳ Membaca struk…"
@@ -222,10 +224,16 @@ async def _handle_callback_query(
 
 async def _send_reply(tg: TelegramClient, chat_id: int, reply: BotReply) -> None:
     """Send a reply, split across messages if long; buttons go on the last one."""
+    if reply.photo is not None and reply.reply_markup is None and len(reply.text) <= MAX_CAPTION_CHARS:
+        await tg.send_photo(chat_id, reply.photo, caption=reply.text)
+        return
+
     chunks = split_message(reply.text)
     for index, chunk in enumerate(chunks):
         is_last = index == len(chunks) - 1
         await tg.send_message(chat_id, chunk, reply.reply_markup if is_last else None)
+    if reply.photo is not None:
+        await tg.send_photo(chat_id, reply.photo)
     if reply.document is not None:
         filename, content = reply.document
         await tg.send_document(chat_id, filename, content)

@@ -13,8 +13,9 @@ from app.core.config import Settings
 from app.schemas.expense import CATEGORY_LABELS, category_label, parse_category
 from app.services import budget, error_log, expense_log
 from app.services.callbacks import render_receipt
+from app.services.charts import render_category_chart
 from app.services.formatting import format_history, format_summary, rupiah, to_local
-from app.services.periods import MONTHS_ID, month_range, period_range, today_local
+from app.services.periods import MONTHS_ID, month_label, month_range, parse_month, period_range, today_local
 from app.services.replies import BotReply
 
 # Registered with Telegram's setMyCommands (scripts/set_webhook.py), so they
@@ -23,7 +24,7 @@ BOT_COMMANDS: list[tuple[str, str]] = [
     ("history", "Semua transaksi hari ini"),
     ("today", "Total hari ini per kategori"),
     ("week", "Total 7 hari terakhir per kategori"),
-    ("month", "Total bulan ini per kategori + budget"),
+    ("month", "Total per kategori bulan ini; /month lalu atau /month 2026-10"),
     ("categories", "Daftar kategori"),
     ("category", "Ubah kategori: /category <id> <kategori>"),
     ("edit", "Ubah harga item/pajak/diskon/total: /edit <id> <no|pajak|diskon|total> <nominal>"),
@@ -42,6 +43,7 @@ HELP_TEXT = (
     "/history — semua transaksi hari ini\n"
     "/history yesterday atau /history 2026-11-01 — tanggal lain\n"
     "/today, /week, /month — ringkasan per kategori\n"
+    "/month lalu, /month oktober, /month 2026-10 — bulan lain\n"
     "/categories — daftar kategori\n"
     "/category <id> <kategori> — ubah kategori, contoh: /category 42 food\n"
     "/edit <id> <no item> <harga> — ubah harga item, contoh: /edit 42 2 15000 (0 = hapus item)\n"
@@ -67,7 +69,9 @@ EDIT_USAGE = (
 )
 DELETE_USAGE = "Format: /delete <id>\nContoh: /delete 42\nNomor id ada di /history."
 BUDGET_USAGE = "Format: /budget <kategori> <nominal>\nContoh: /budget food 2000000 atau /budget food 2jt\nNominal 0 menghapus budget."
-EXPORT_USAGE = "Format: /export [YYYY-MM]\nContoh: /export 2026-10"
+MONTH_FORMATS = "lalu | nama bulan [tahun] | YYYY-MM"
+MONTH_USAGE = f"Format: /month [{MONTH_FORMATS}]\nContoh: /month lalu, /month oktober, /month okt 2025, /month 2026-10"
+EXPORT_USAGE = f"Format: /export [{MONTH_FORMATS}]\nContoh: /export lalu, /export 2026-10"
 
 _AMOUNT_RE = re.compile(r"^(\d+(?:[.,]\d+)*)(rb|ribu|k|jt|juta)?$")
 _MULTIPLIERS = {"rb": 1_000, "ribu": 1_000, "k": 1_000, "jt": 1_000_000, "juta": 1_000_000}
@@ -108,8 +112,10 @@ async def handle_command(
         return BotReply(HELP_TEXT)
     if command == "/history":
         return await _handle_history(db_sessionmaker, settings, chat_id, args, today)
-    if command in ("/today", "/week", "/month"):
+    if command in ("/today", "/week"):
         return await _handle_summary(db_sessionmaker, chat_id, command[1:], today)
+    if command == "/month":
+        return await _handle_month(db_sessionmaker, chat_id, args, today)
     if command == "/categories":
         return BotReply(_categories_text())
     if command == "/category":
@@ -153,8 +159,27 @@ async def _handle_summary(
     start, end, label = period_range(period, today)
     async with db_sessionmaker() as session:
         summary = await expense_log.get_period_summary(session, chat_id, start, end)
-        budgets = await budget.get_budgets(session, chat_id) if period == "month" else {}
-    return BotReply(format_summary(summary, label, budgets))
+    return _summary_reply(summary, label, chart=period != "today")
+
+
+async def _handle_month(
+    db_sessionmaker: Callable[[], AsyncSession], chat_id: int, args: list[str], today: date
+) -> BotReply:
+    first_day = parse_month(args, today)
+    if first_day is None:
+        return BotReply(MONTH_USAGE)
+    start, end = month_range(first_day)
+    async with db_sessionmaker() as session:
+        summary = await expense_log.get_period_summary(session, chat_id, start, end)
+        budgets = await budget.get_budgets(session, chat_id)
+    return _summary_reply(summary, month_label(first_day, today), budgets=budgets)
+
+
+def _summary_reply(summary, label: str, budgets: dict[str, int] | None = None, chart: bool = True) -> BotReply:
+    text = format_summary(summary, label, budgets)
+    if not chart or not summary.by_category:
+        return BotReply(text)
+    return BotReply(text, photo=render_category_chart(label, summary.total, summary.by_category))
 
 
 def _categories_text() -> str:
@@ -258,14 +283,8 @@ async def _handle_budget(
 async def _handle_export(
     db_sessionmaker: Callable[[], AsyncSession], chat_id: int, args: list[str], today: date
 ) -> BotReply:
-    if not args:
-        month_day = today
-    elif len(args) == 1:
-        try:
-            month_day = date.fromisoformat(f"{args[0]}-01")
-        except ValueError:
-            return BotReply(EXPORT_USAGE)
-    else:
+    month_day = parse_month(args, today)
+    if month_day is None:
         return BotReply(EXPORT_USAGE)
 
     start, end = month_range(month_day)

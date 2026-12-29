@@ -128,6 +128,15 @@ class TelegramClient:
             files={"document": (filename, content, "text/csv")},
         )
 
+    async def send_photo(
+        self, chat_id: int | str, content: bytes, caption: str | None = None
+    ) -> dict:
+        """Upload a PNG image (e.g. a /month chart) to a chat."""
+        data: dict = {"chat_id": str(chat_id)}
+        if caption:
+            data["caption"] = caption
+        return await self._post("sendPhoto", data=data, files={"photo": ("chart.png", content, "image/png")})
+
     async def get_file(self, file_id: str) -> str:
         """Return the server-side file path for a file_id."""
         result = await self._post("getFile", {"file_id": file_id})

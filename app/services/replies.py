@@ -9,6 +9,8 @@ class BotReply:
     reply_markup: dict | None = None
     # (filename, bytes) for /export; sent with sendDocument after the text.
     document: tuple[str, bytes] | None = None
+    # PNG chart for /week and /month; the text becomes its caption when it fits.
+    photo: bytes | None = None
 
 
 @dataclass

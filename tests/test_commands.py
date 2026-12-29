@@ -1,7 +1,7 @@
 """Tests for slash commands (no LLM involved)."""
 
 import asyncio
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from app.core.config import Settings
 from app.schemas.expense import ExpenseAnalysis
@@ -175,3 +175,47 @@ def test_edit_tax_discount_and_total(db_sessionmaker):
 
     assert "lebih besar" in run_command(db_sessionmaker, f"/edit {receipt_id} diskon 1jt").text
     assert "Format:" in run_command(db_sessionmaker, f"/edit {receipt_id} ongkir 5000").text
+
+
+def test_week_and_month_attach_a_chart_but_today_does_not(db_sessionmaker):
+    today = today_local(SETTINGS.tz)
+    _seed(db_sessionmaker, "Makan", 30000, "food", today)
+    _seed(db_sessionmaker, "Bensin", 20000, "transportation", today)
+
+    for command in ("/week", "/month"):
+        reply = run_command(db_sessionmaker, command)
+        assert reply.photo is not None and reply.photo.startswith(b"\x89PNG")
+        assert "Total: Rp 50.000" in reply.text
+    assert run_command(db_sessionmaker, "/today").photo is None
+
+
+def test_parse_month_variants():
+    from app.services.periods import parse_month
+
+    today = date(2026, 3, 15)
+    assert parse_month([], today) == date(2026, 3, 1)
+    assert parse_month(["lalu"], today) == parse_month(["bulan", "lalu"], today) == date(2026, 2, 1)
+    assert parse_month(["2025-11"], today) == date(2025, 11, 1)
+    assert parse_month(["Januari"], today) == date(2026, 1, 1)
+    # A month name later than this month means last year's.
+    assert parse_month(["okt"], today) == parse_month(["october"], today) == date(2025, 10, 1)
+    assert parse_month(["des", "2024"], today) == date(2024, 12, 1)
+    assert parse_month(["lalu"], date(2026, 1, 5)) == date(2025, 12, 1)
+    assert parse_month(["2025-13"], today) is None
+    assert parse_month(["besok"], today) is None
+
+
+def test_month_for_previous_month(db_sessionmaker):
+    today = today_local(SETTINGS.tz)
+    last_month = (today.replace(day=1) - timedelta(days=1)).replace(day=10)
+    _seed(db_sessionmaker, "Makan", 30000, "food", today)
+    _seed(db_sessionmaker, "Bensin", 20000, "transportation", last_month)
+
+    reply = run_command(db_sessionmaker, "/month lalu")
+    assert "Bulan ini" not in reply.text
+    assert "Total: Rp 20.000" in reply.text and "Transportation" in reply.text
+    assert reply.photo is not None
+
+    assert "Bulan ini" in run_command(db_sessionmaker, "/month").text
+    assert "Format: /month" in run_command(db_sessionmaker, "/month besok").text
+    assert "transaksi" in run_command(db_sessionmaker, f"/month {last_month:%Y-%m}").text
