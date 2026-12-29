@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.schemas.expense import CATEGORY_LABELS, category_label, parse_category
 from app.services import budget, error_log, expense_log
+from app.services.callbacks import render_receipt
 from app.services.formatting import format_history, format_summary, rupiah, to_local
 from app.services.periods import MONTHS_ID, month_range, period_range, today_local
 from app.services.replies import BotReply
@@ -25,6 +26,7 @@ BOT_COMMANDS: list[tuple[str, str]] = [
     ("month", "Total bulan ini per kategori + budget"),
     ("categories", "Daftar kategori"),
     ("category", "Ubah kategori: /category <id> <kategori>"),
+    ("edit", "Ubah harga item/pajak/diskon/total: /edit <id> <no|pajak|diskon|total> <nominal>"),
     ("delete", "Hapus transaksi: /delete <id>"),
     ("budget", "Lihat/set budget: /budget <kategori> <nominal>"),
     ("export", "Kirim CSV transaksi bulan ini"),
@@ -42,6 +44,8 @@ HELP_TEXT = (
     "/today, /week, /month — ringkasan per kategori\n"
     "/categories — daftar kategori\n"
     "/category <id> <kategori> — ubah kategori, contoh: /category 42 food\n"
+    "/edit <id> <no item> <harga> — ubah harga item, contoh: /edit 42 2 15000 (0 = hapus item)\n"
+    "/edit <id> pajak|diskon|total <nominal> — ubah pajak, diskon, atau total\n"
     "/delete <id> — hapus transaksi, contoh: /delete 42\n"
     "/budget — lihat budget bulan ini\n"
     "/budget <kategori> <nominal> — set budget, contoh: /budget food 2jt (0 = hapus)\n"
@@ -51,6 +55,16 @@ HELP_TEXT = (
 
 HISTORY_USAGE = "Format: /history [yesterday | YYYY-MM-DD]\nContoh: /history 2026-11-01"
 CATEGORY_USAGE = "Format: /category <id> <kategori>\nContoh: /category 42 food\nLihat /categories untuk daftar kategori."
+EDIT_USAGE = (
+    "Format:\n"
+    "/edit <id> <no item> <harga> — harga item (0 = hapus item)\n"
+    "/edit <id> pajak <nominal> — pajak/biaya layanan\n"
+    "/edit <id> diskon <nominal> — diskon\n"
+    "/edit <id> total <nominal> — total yang dibayar\n\n"
+    "Contoh: /edit 42 2 15rb, /edit 42 pajak 29760, /edit 42 total 215.760\n"
+    "Angka lain menyesuaikan otomatis. Kalau total diubah, selisihnya dari "
+    "subtotal dicatat sebagai pajak (lebih) atau diskon (kurang)."
+)
 DELETE_USAGE = "Format: /delete <id>\nContoh: /delete 42\nNomor id ada di /history."
 BUDGET_USAGE = "Format: /budget <kategori> <nominal>\nContoh: /budget food 2000000 atau /budget food 2jt\nNominal 0 menghapus budget."
 EXPORT_USAGE = "Format: /export [YYYY-MM]\nContoh: /export 2026-10"
@@ -100,6 +114,8 @@ async def handle_command(
         return BotReply(_categories_text())
     if command == "/category":
         return await _handle_category(db_sessionmaker, chat_id, args)
+    if command == "/edit":
+        return await _handle_edit(db_sessionmaker, settings, chat_id, args, today)
     if command == "/delete":
         return await _handle_delete(db_sessionmaker, chat_id, args)
     if command == "/budget":
@@ -161,6 +177,33 @@ async def _handle_category(
     if receipt is None:
         return BotReply("Transaksi tidak ditemukan. Cek nomornya di /history.")
     return BotReply(f"Kategori transaksi #{receipt.id} diubah ke {category_label(category.value)}.")
+
+
+async def _handle_edit(
+    db_sessionmaker: Callable[[], AsyncSession], settings: Settings, chat_id: int, args: list[str], today: date
+) -> BotReply:
+    target = args[1].lower() if len(args) == 3 else ""
+    if not args or not args[0].lstrip("#").isdigit() or not (target.isdigit() or target in expense_log.RECEIPT_FIELDS):
+        return BotReply(EDIT_USAGE)
+    amount = parse_amount(args[2])
+    if amount is None:
+        return BotReply("Harga tidak dikenali.\n\n" + EDIT_USAGE)
+
+    async with db_sessionmaker() as session:
+        try:
+            receipt_id = int(args[0].lstrip("#"))
+            if target.isdigit():
+                receipt = await expense_log.set_item_total(session, chat_id, receipt_id, int(target), amount)
+            else:
+                receipt = await expense_log.set_receipt_amount(
+                    session, chat_id, receipt_id, expense_log.RECEIPT_FIELDS[target], amount
+                )
+        except expense_log.ItemEditError as exc:
+            return BotReply(str(exc))
+        if receipt is None:
+            return BotReply("Transaksi tidak ditemukan. Cek nomornya di /history.")
+        text, markup = await render_receipt(session, settings, receipt, today)
+    return BotReply("✏️ Diperbarui.\n\n" + text, reply_markup=markup)
 
 
 async def _handle_delete(

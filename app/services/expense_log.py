@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Receipt, ReceiptItem
 from app.schemas.expense import Category
-from app.services.expense_check import CheckedExpense
+from app.services.expense_check import CheckedExpense, allocate
 
 PENDING = "pending"
 CONFIRMED = "confirmed"
@@ -108,6 +108,90 @@ async def set_category(
     receipt.category = category.value
     await session.commit()
     return receipt
+
+
+class ItemEditError(ValueError):
+    """An /edit the receipt cannot take; the message is shown to the user."""
+
+
+async def set_item_total(
+    session: AsyncSession, chat_id: int, receipt_id: int, item_number: int, amount: int
+) -> Receipt | None:
+    """Correct one line's price (1-based ``item_number``); 0 removes the line.
+
+    The receipt's subtotal and total follow the items, with the existing
+    discount and tax kept, so a misread line never leaves the totals stale.
+    """
+    receipt = await get_receipt(session, chat_id, receipt_id)
+    if receipt is None:
+        return None
+    if not 1 <= item_number <= len(receipt.items):
+        raise ItemEditError(f"Item nomor {item_number} tidak ada. Struk ini punya {len(receipt.items)} item.")
+
+    item = receipt.items[item_number - 1]
+    if amount == 0:
+        if len(receipt.items) == 1:
+            raise ItemEditError(f"Itu satu-satunya item. Pakai /delete {receipt_id} untuk menghapus transaksinya.")
+        receipt.items.remove(item)
+    else:
+        item.total = amount
+        item.unit_price = round(amount / item.qty) if item.qty > 0 else None
+
+    receipt.subtotal = sum(line.total for line in receipt.items)
+    receipt.total = max(0, receipt.subtotal - receipt.discount + receipt.tax)
+    _reallocate(receipt)
+    await session.commit()
+    return receipt
+
+
+# What /edit accepts in place of an item number.
+RECEIPT_FIELDS = {
+    "pajak": "tax", "tax": "tax",
+    "diskon": "discount", "discount": "discount",
+    "total": "total",
+}
+
+
+async def set_receipt_amount(
+    session: AsyncSession, chat_id: int, receipt_id: int, field: str, amount: int
+) -> Receipt | None:
+    """Correct the receipt-level tax, discount or total (``field`` as in
+    RECEIPT_FIELDS' values); the rest is adjusted so that
+    subtotal − discount + tax = total stays true.
+
+    A new total is taken as what was really paid: the gap to the subtotal
+    becomes the tax (above it) or the discount (below it).
+    """
+    receipt = await get_receipt(session, chat_id, receipt_id)
+    if receipt is None:
+        return None
+
+    subtotal = sum(line.total for line in receipt.items)
+    receipt.subtotal = subtotal
+    if field == "tax":
+        receipt.tax = amount
+    elif field == "discount":
+        if amount > subtotal + receipt.tax:
+            raise ItemEditError(f"Diskon {amount:,} lebih besar dari subtotal + pajak.".replace(",", "."))
+        receipt.discount = amount
+    else:
+        receipt.tax = max(0, amount - subtotal)
+        receipt.discount = max(0, subtotal - amount)
+    receipt.total = subtotal - receipt.discount + receipt.tax
+    _reallocate(receipt)
+    await session.commit()
+    return receipt
+
+
+def _reallocate(receipt: Receipt) -> None:
+    """Spread the receipt total over its items (net_amount) and refresh the
+    dominant category, as create_receipt does for a fresh receipt."""
+    shares = allocate([line.total for line in receipt.items], receipt.total)
+    by_category: dict[str, int] = {}
+    for line, share in zip(receipt.items, shares):
+        line.net_amount = share
+        by_category[line.category] = by_category.get(line.category, 0) + share
+    receipt.category = max(by_category, key=lambda category: by_category[category])
 
 
 async def list_receipts_for_day(session: AsyncSession, chat_id: int, day: date) -> list[Receipt]:

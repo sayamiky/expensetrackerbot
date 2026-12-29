@@ -101,3 +101,77 @@ def test_export_returns_csv(db_sessionmaker):
 
 def test_unknown_command_shows_help(db_sessionmaker):
     assert "Perintah tidak dikenal" in run_command(db_sessionmaker, "/foo").text
+
+
+def _seed_receipt(db_sessionmaker, status: str = "pending") -> int:
+    analysis = ExpenseAnalysis.model_validate({
+        "intent": "expense_log", "is_receipt": True, "merchant": "Toko", "confidence": 0.9,
+        "items": [
+            {"name": "Teh", "total": 10000, "category": "food"},
+            {"name": "Sabun", "total": 30000, "category": "house"},
+        ],
+        "subtotal": 40000, "discount": 0, "tax": 4000, "total": 44000,
+    })
+    checked = check_expense(analysis, today_local(SETTINGS.tz), "photo", 0.5)
+
+    async def run() -> int:
+        async with db_sessionmaker() as session:
+            receipt = await expense_log.create_receipt(session, CHAT, checked, source="photo", status=status)
+            return receipt.id
+
+    return asyncio.run(run())
+
+
+def _load(db_sessionmaker, receipt_id: int):
+    async def run():
+        async with db_sessionmaker() as session:
+            return await expense_log.get_receipt(session, CHAT, receipt_id)
+
+    return asyncio.run(run())
+
+
+def test_edit_item_price_recomputes_totals(db_sessionmaker):
+    receipt_id = _seed_receipt(db_sessionmaker)
+
+    reply = run_command(db_sessionmaker, f"/edit {receipt_id} 1 15rb")
+    assert "1. Teh — Rp 15.000" in reply.text and "Total: Rp 49.000" in reply.text
+    # Still a draft, so the Simpan/Batal buttons come back.
+    assert f"confirm:{receipt_id}" in str(reply.reply_markup)
+
+    receipt = _load(db_sessionmaker, receipt_id)
+    assert (receipt.subtotal, receipt.tax, receipt.total) == (45000, 4000, 49000)
+    assert sum(item.net_amount for item in receipt.items) == 49000
+
+
+def test_edit_zero_removes_item_but_not_the_last(db_sessionmaker):
+    receipt_id = _seed_receipt(db_sessionmaker, status="confirmed")
+
+    reply = run_command(db_sessionmaker, f"/edit {receipt_id} 2 0")
+    assert "Sabun" not in reply.text and "Total: Rp 14.000" in reply.text
+    receipt = _load(db_sessionmaker, receipt_id)
+    assert [item.name for item in receipt.items] == ["Teh"] and receipt.category == "food"
+
+    assert "/delete" in run_command(db_sessionmaker, f"/edit {receipt_id} 1 0").text
+    assert "tidak ada" in run_command(db_sessionmaker, f"/edit {receipt_id} 5 1000").text
+    assert "Format:" in run_command(db_sessionmaker, "/edit 1 abc").text
+    assert "tidak ditemukan" in run_command(db_sessionmaker, "/edit 999 1 1000").text
+
+
+def test_edit_tax_discount_and_total(db_sessionmaker):
+    receipt_id = _seed_receipt(db_sessionmaker)  # subtotal 40.000, tax 4.000
+
+    assert "Total: Rp 46.000" in run_command(db_sessionmaker, f"/edit {receipt_id} pajak 6000").text
+    assert "Total: Rp 41.000" in run_command(db_sessionmaker, f"/edit {receipt_id} diskon 5rb").text
+
+    # A paid total above the subtotal becomes tax, below it becomes discount.
+    run_command(db_sessionmaker, f"/edit {receipt_id} total 43.500")
+    receipt = _load(db_sessionmaker, receipt_id)
+    assert (receipt.subtotal, receipt.discount, receipt.tax, receipt.total) == (40000, 0, 3500, 43500)
+    assert sum(item.net_amount for item in receipt.items) == 43500
+
+    run_command(db_sessionmaker, f"/edit {receipt_id} TOTAL 38000")
+    receipt = _load(db_sessionmaker, receipt_id)
+    assert (receipt.discount, receipt.tax, receipt.total) == (2000, 0, 38000)
+
+    assert "lebih besar" in run_command(db_sessionmaker, f"/edit {receipt_id} diskon 1jt").text
+    assert "Format:" in run_command(db_sessionmaker, f"/edit {receipt_id} ongkir 5000").text

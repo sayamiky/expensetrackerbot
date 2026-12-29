@@ -45,7 +45,7 @@ async def handle_callback(
 
         if action == "confirm":
             receipt = await expense_log.confirm_receipt(session, chat_id, receipt_id)
-            text, markup = await _render(session, settings, receipt, today)
+            text, markup = await render_receipt(session, settings, receipt, today)
             warnings = await budget.budget_warnings(
                 session, chat_id, {item.category for item in receipt.items}, today, settings.budget_warning_ratio
             )
@@ -64,7 +64,7 @@ async def handle_callback(
             if category is None:
                 return CallbackOutcome(toast="Kategori tidak dikenal.")
             receipt = await expense_log.set_category(session, chat_id, receipt_id, category)
-            text, markup = await _render(session, settings, receipt, today)
+            text, markup = await render_receipt(session, settings, receipt, today)
             return CallbackOutcome(toast=f"Kategori: {category_label(category.value)}", text=text, reply_markup=markup)
 
     return CallbackOutcome(toast="Tombol tidak dikenal.")
@@ -74,8 +74,9 @@ def _keyboard_for(receipt: Receipt) -> dict:
     return draft_keyboard(receipt.id) if receipt.status == expense_log.PENDING else saved_keyboard(receipt.id)
 
 
-async def _render(session: AsyncSession, settings: Settings, receipt: Receipt, today) -> tuple[str, dict]:
-    """The message text and buttons for a receipt in its current state."""
+async def render_receipt(session: AsyncSession, settings: Settings, receipt: Receipt, today) -> tuple[str, dict]:
+    """The message text and buttons for a receipt in its current state.
+    Also used by /edit, which replies with the corrected receipt."""
     if receipt.status == expense_log.PENDING:
         return format_draft(receipt), draft_keyboard(receipt.id)
 

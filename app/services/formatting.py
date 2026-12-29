@@ -53,9 +53,10 @@ def format_receipt(receipt, heading: str, warnings: list[str] | None = None) -> 
         lines.append(f"💳 {receipt.payment_method}")
     lines.append("")
 
-    for item in receipt.items:
+    # Numbered so /edit can point at a line.
+    for number, item in enumerate(receipt.items, start=1):
         qty = f"{item.qty:g}x " if item.qty != 1 else ""
-        lines.append(f"• {qty}{item.name} — {rupiah(item.total)} [{category_label(item.category)}]")
+        lines.append(f"{number}. {qty}{item.name} — {rupiah(item.total)} [{category_label(item.category)}]")
 
     lines.append("")
     if receipt.discount or receipt.tax:
@@ -75,7 +76,10 @@ def format_receipt(receipt, heading: str, warnings: list[str] | None = None) -> 
 def format_draft(receipt, warnings: list[str] | None = None) -> str:
     return format_receipt(
         receipt, f"🧾 Struk terbaca (draft #{receipt.id}). Cek dulu sebelum disimpan:", warnings
-    ) + "\n\nTekan ✅ Simpan kalau sudah benar."
+    ) + (
+        "\n\nTekan ✅ Simpan kalau sudah benar."
+        f"\nAngka salah? /edit {receipt.id} <no item> <harga>, atau /edit {receipt.id} pajak|diskon|total <nominal>"
+    )
 
 
 def format_saved_text_expense(receipt, day_total: int) -> str:
